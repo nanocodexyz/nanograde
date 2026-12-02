@@ -11,6 +11,7 @@ use crate::act::Acts;
 use crate::actor::{Actor, Body, Ctx, Outcome};
 use crate::event::{ActState, Builtin, Event, event};
 use crate::graph::Get;
+use crate::sim::{Mutation, mutated};
 
 #[derive(Debug)]
 pub enum Error {
@@ -181,7 +182,10 @@ impl Host {
     }
 
     pub async fn open(&self, coordinate: Coordinate) -> Result<Thread, Error> {
-        let rows = self.log.load(&coordinate.thread).await?;
+        let mut rows = self.log.load(&coordinate.thread).await?;
+        if mutated(Mutation::ReopenSkipsLast) {
+            rows.pop();
+        }
         let mut thread = Thread {
             host: self.clone(),
             coordinate,
@@ -246,7 +250,7 @@ impl Thread {
                     act,
                     class: EffectClass::External,
                     ..
-                } => Some(event(
+                } if !mutated(Mutation::UncertainReruns) => Some(event(
                     "ActUncertain",
                     serde_json::json!({ "key": key, "act": act }),
                 )),
@@ -264,6 +268,16 @@ impl Thread {
             return Ok(());
         }
         let head = self.body.graph.ledger.head;
+        let mut bodies = bodies;
+        if let Some(halt) = self.host.policy.halt_at
+            && head + bodies.len() as u64 > halt
+        {
+            self.poisoned = true;
+            if !mutated(Mutation::HaltWritesPartly) || halt <= head {
+                return Err(Error::Halted { head });
+            }
+            bodies.truncate(usize::try_from(halt - head).expect("a batch fits in memory"));
+        }
         let rows: Vec<(u64, String)> = bodies
             .iter()
             .zip(head + 1..)
@@ -274,12 +288,17 @@ impl Thread {
                 )
             })
             .collect();
-        if let Err(error) = self.host.log.append(&self.coordinate.thread, &rows).await {
+        if let Err(error) = self.host.log.append(&self.coordinate.thread, &rows).await
+            && !(error == StoreError::Fenced && mutated(Mutation::FenceIgnored))
+        {
             self.poisoned = true;
             return Err(error.into());
         }
         for (body, seq) in bodies.into_iter().zip(head + 1..) {
             self.fold(Event { seq, body });
+        }
+        if self.poisoned {
+            return Err(Error::Halted { head });
         }
         Ok(())
     }
@@ -294,6 +313,7 @@ impl Thread {
         let ctx = Ctx { id: id.to_owned() };
         match self.body.graph.ledger.calls.get(id) {
             Some((called, recorded)) if called == method && recorded == &input => {}
+            Some(_) if mutated(Mutation::IdReuseAccepted) => {}
             Some(_) => return Err(Error::IdReused { id: id.to_owned() }),
             None => {
                 let mut bodies = vec![
@@ -335,7 +355,7 @@ impl Thread {
         for (_, propose) in self.body.effects.iter() {
             let proposal = propose(&get);
             for (key, body) in proposal.events {
-                if get.emitted(&key) {
+                if get.emitted(&key) && !mutated(Mutation::ProposalsReland) {
                     continue;
                 }
                 if events.insert(key.clone(), body).is_some() {

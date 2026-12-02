@@ -163,7 +163,9 @@ pub fn agent(builder: &mut Builder, spec: Spec) -> Agent {
                     }
                 }
                 Feed::ActUncertain { key } => {
-                    if let Some(id) = key.strip_prefix("tool:") {
+                    if let Some(id) = key.strip_prefix("tool:")
+                        && !crate::sim::mutated(crate::sim::Mutation::UncertainToolSilent)
+                    {
                         result(
                             list,
                             at.seq,

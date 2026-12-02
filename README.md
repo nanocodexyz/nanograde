@@ -19,6 +19,26 @@
 
 A crash between `ActRequested` and its outcome is resolved by the act's class when the thread reopens. `None` and `Idempotent` acts run again. `External` acts get `ActUncertain` and never silently replay, so the agent tells the model the call may or may not have happened.
 
+## Simulator
+
+`nanograde-sim` drives two actors through seeded runs: a job world with acts of every effect class that fail at random, and a Claude-shaped agent on a scripted model with tools of every class and compaction. Each run injects crashes (including mid-batch, after acts ran but before their outcomes landed), stale second writers, id retries and id reuse, and checks after every step that:
+
+- a thread is its log, and reopening folds the same events and state
+- an External act runs at most once, and settle closes every act
+- a retried call returns its first outcome, and a call id names one input
+- a stale writer is fenced, and a proposal lands once
+- every call completes, every message is answered, and every tool call is answered once
+
+Each invariant has a mutation in `src/sim.rs` that `--canaries` shows it catches.
+
+```sh
+cargo run --release --bin nanograde-sim -- --seeds 256    # green, with what the runs reached
+cargo run --release --bin nanograde-sim -- --canaries     # every mutation is caught
+cargo run --release --bin nanograde-sim -- --seed 17      # replay one seed
+scripts/sweep.sh 16384                                    # all cores
+scripts/check                                             # the gate
+```
+
 ## Examples
 
 ```sh
