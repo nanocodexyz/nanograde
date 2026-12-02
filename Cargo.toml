@@ -1,0 +1,18 @@
+[package]
+name = "nanograde"
+version = "0.1.0"
+edition = "2024"
+description = "Tardigrade-style agent harnesses (atoms, acts, actors over an immutable log) on nanocode primitives"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+nanocode-turnlog = { git = "https://github.com/nanocodexyz/nanocode", rev = "111fc05725b89049da9d0a3ca1c274b6050d4569" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+nanocode-durability-core = { git = "https://github.com/nanocodexyz/nanocode", rev = "111fc05725b89049da9d0a3ca1c274b6050d4569" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+nanocode-backend-claude-client = { git = "https://github.com/nanocodexyz/nanocode", rev = "111fc05725b89049da9d0a3ca1c274b6050d4569" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
